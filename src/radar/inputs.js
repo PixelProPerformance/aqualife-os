@@ -134,8 +134,10 @@ export function company(input) {
     city: text(scope.city, 'município'),
     evidence_url: url(scope.evidence_url, 'evidência de atendimento')
   }));
+  const relationship = choice(input.relationship, ['mercado','aqualife'], 'vínculo com a Aqualife');
   return { name: text(input.name, 'nome', 160, true), status, details: {
     ...fields(input, { aliases: 400, category: 120, address: 300, declared_area: 400, owner: 100 }),
+    ...(relationship ? { relationship } : {}),
     priority: choice(input.priority, ['alta','média','baixa'], 'prioridade'), site: url(input.site, 'site'),
     verified_on, evidence_url, scopes
   } };
@@ -180,6 +182,16 @@ export function observation(input) {
       search_query: 300, search_context: 500
     })
   };
+  for (const [key,label,max] of [
+    ['creative_call','chamada literal',250], ['creative_cta','CTA literal',160],
+    ['organic_basis','evidência de distribuição orgânica',500]
+  ]) {
+    const value = text(input[key],label,max);
+    if (value) payload[key] = value;
+  }
+  if (payload.organic_basis && (piece.kind !== 'publicação' || !payload.evidence_url)) {
+    fail('Para confirmar distribuição orgânica, registre uma publicação e vincule o link da evidência.');
+  }
   if (source === 'busca' && (!payload.search_query || !payload.search_context || !piece.state || !piece.city)) {
     fail('Para registrar uma busca, informe consulta, contexto, estado e município.');
   }

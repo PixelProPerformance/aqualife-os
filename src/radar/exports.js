@@ -6,7 +6,7 @@ export const headers = [
   'company_id','source','url','external_id','observed_at','text','kind','format','service','state','city',
   'published_on','audience','stage','hook','problem','benefit','offer','price','promotion','proof','cta',
   'destination','evidence_url','theme','project_location','source_region','search_query','search_context',
-  'export_allowed','needs_review','views','likes','comments'
+  'export_allowed','needs_review','views','likes','comments','creative_call','creative_cta','organic_basis'
 ];
 
 export function readCsv(content) {

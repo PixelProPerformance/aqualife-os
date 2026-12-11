@@ -6,10 +6,10 @@ const nav = document.querySelector('#navigation');
 const dialog = document.querySelector('#editor');
 const dialogContent = document.querySelector('#editor-content');
 const sections = {
-  overview: 'Visão geral', companies: 'Empresas', library: 'Biblioteca', compare: 'Comparador',
+  overview: 'Visão geral', companies: 'Empresas', library: 'Biblioteca', compare: 'Comparador', creative: 'Linguagem criativa',
   actions: 'Oportunidades', reports: 'Relatórios', sources: 'Fontes e revisão'
 };
-const ui = { section: 'overview', filter: {}, listStyle: 'cards', company: null };
+const ui = { section: 'overview', filter: {}, creativeFilter: {}, listStyle: 'cards', company: null };
 const unavailable = 'Não disponível';
 let config;
 
@@ -180,7 +180,7 @@ async function reloadCompanies() {
   companies = all;
 }
 const companyOptions = (includeArchived = true) => companies.filter(row => includeArchived || row.status !== 'arquivado')
-  .map(({id,name,status}) => [id, name + (status === 'pendente' ? ' · pendente' : '')]);
+  .map(({id,name,status,details}) => [id, name + (details.relationship === 'aqualife' ? ' · perfil próprio' : '') + (status === 'pendente' ? ' · pendente' : '')]);
 
 async function refresh(section = ui.section) {
   ui.section = section;
@@ -189,7 +189,7 @@ async function refresh(section = ui.section) {
     if (item.dataset.section === section) item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
-  const views = { overview, companies: companiesView, library, compare, actions, reports, sources: sourcesView };
+  const views = { overview, companies: companiesView, library, compare, creative, actions, reports, sources: sourcesView };
   view.replaceChildren(tagged('p', 'Carregando…', 'muted'));
   try { await views[section](); }
   finally { document.querySelector('main').setAttribute('aria-busy','false'); }
@@ -276,6 +276,7 @@ function companyEditor(row = {}, suggested) {
   const d = row.details || {};
   field(form,'name','Empresa',row.name || suggested?.name,{required:true});
   field(form,'status','Status',row.status || 'pendente',{choices:['pendente','validado','arquivado'],required:true});
+  field(form,'relationship','Vínculo',d.relationship || 'mercado',{choices:[['mercado','Empresa do mercado'],['aqualife','Perfil próprio da Aqualife']],required:true});
   for (const [key,label] of Object.entries({aliases:'Aliases',category:'Categoria',address:'Endereço da empresa',
     declared_area:'Área de atendimento declarada',owner:'Responsável'})) field(form,key,label,d[key]);
   field(form,'priority','Prioridade',d.priority,{choices:priorities});
@@ -365,7 +366,7 @@ async function companyDetail(id) {
     button('Editar empresa',() => companyEditor(row)),
     button('Histórico de alterações',() => showAudit(row.id)))));
   const d = row.details;
-  node.append(pairs([['Status',row.status],['Endereço',d.address],['Atendimento declarado',d.declared_area],
+  node.append(pairs([['Status',row.status],['Vínculo',d.relationship === 'aqualife' ? 'Perfil próprio da Aqualife' : 'Empresa do mercado'],['Endereço',d.address],['Atendimento declarado',d.declared_area],
     ['Última verificação',calendar(d.verified_on)],['Evidência',d.evidence_url && link('Abrir fonte',d.evidence_url)]]));
   for (const scope of d.scopes || []) node.append(group('row',
     tagged('span',`${scope.classification} · ${scope.service} · ${scope.city || scope.state}`,'pill'),
@@ -412,8 +413,9 @@ function taxonomyFields(form, data) {
 }
 
 const observationLabels = {
-  theme:'Tema',hook:'Gancho',problem:'Problema',benefit:'Benefício',offer:'Oferta',price:'Preço público',
-  promotion:'Condição promocional',proof:'Prova',cta:'CTA',project_location:'Local do projeto mostrado',
+  creative_call:'Chamada literal',creative_cta:'CTA literal',organic_basis:'Comprovação de distribuição orgânica',
+  theme:'Tema',hook:'Resumo do gancho',problem:'Problema',benefit:'Benefício',offer:'Oferta',price:'Preço público',
+  promotion:'Condição promocional',proof:'Prova',cta:'Resumo do CTA',project_location:'Local do projeto mostrado',
   source_region:'Região indicada na fonte do anúncio',search_query:'Consulta de busca',search_context:'Contexto da busca'
 };
 
@@ -433,7 +435,8 @@ async function editObservation(piece, prior, initial = {}) {
   const advanced = tagged('details',null,'full');
   const content = group('grid secondary');
   taxonomyFields(content,piece?.details || initial);
-  for (const [key,label] of Object.entries(observationLabels)) field(content,key,label,original[key],{list:key === 'search_query' ? 'searches' : undefined});
+  content.append(tagged('p','Transcreva trechos curtos como aparecem na peça. Preencha a comprovação de distribuição orgânica apenas se houver evidência e adicione o link acima.','full muted'));
+  for (const [key,label] of Object.entries(observationLabels)) field(content,key,label,key === 'organic_basis' ? null : original[key],{list:key === 'search_query' ? 'searches' : undefined});
   for (const [key,label] of [['views','Visualizações'],['likes','Curtidas'],['comments','Comentários']]) {
     field(content,key,label + ' (somente se disponível e permitido)',null,{type:'number'});
   }
@@ -446,6 +449,14 @@ async function editObservation(piece, prior, initial = {}) {
   const allowed = field(form,'export_allowed','Permitir exportação dos campos de relatório e link público',prior?.export_allowed,{type:'checkbox',wide:true});
   const feedback = editor(piece ? 'Nova observação da peça' : 'Registrar observação',form);
   const sourceInput = form.elements.source;
+  const kindInput = form.elements.kind;
+  const organic = form.elements.organic_basis;
+  function syncOrganic() {
+    organic.disabled = kindInput.value !== 'publicação';
+    organic.closest('label').hidden = organic.disabled;
+  }
+  kindInput.addEventListener('change', syncOrganic);
+  syncOrganic();
   function syncAdvanced() { if (sourceInput.value === 'busca') advanced.open = true; }
   sourceInput.addEventListener('change', syncAdvanced);
   syncAdvanced();
@@ -671,6 +682,96 @@ async function compare() {
     output.replaceChildren(tagged('p',result.limitations,'muted'),...items);
   });
   view.replaceChildren(panel(tagged('h2','Comparador'),tagged('p','Selecione empresas ou períodos com a mesma duração. Todos os grupos usam o mesmo serviço, região e filtros.','muted'),form),output);
+}
+
+const placements = [
+  ['publicacao','Publicações em perfis'],
+  ['organico','Orgânico confirmado'],
+  ['anuncio','Anúncios identificados'],
+  ['pagina','Páginas comerciais']
+];
+
+async function creative() {
+  const form = tagged('form',null,'grid');
+  const result = group('stack');
+  const filters = ui.creativeFilter;
+  field(form,'start','De',filters.start,{type:'date'});
+  field(form,'end','Até',filters.end,{type:'date'});
+  field(form,'state','Estado',filters.state,{choices:stateOptions,empty:'Todos'});
+  field(form,'service','Serviço',filters.service,{choices:config.services,empty:'Todos'});
+  field(form,'company_id','Empresa para comparar',filters.company_id,{
+    choices:companies.filter(row => row.details.relationship !== 'aqualife').map(row => [row.id,row.name]),
+    empty:'Todas'
+  });
+  field(form,'source','Fonte',filters.source,{choices:sourceOptions(),empty:'Todas'});
+  field(form,'placement','Distribuição',filters.placement || 'publicacao',{choices:placements,required:true});
+  field(form,'expression','Buscar expressão',filters.expression);
+  const render = async (selection) => {
+    const data = await request('/creative-language?' + qs(selection));
+    ui.creativeFilter = {...data.filter, placement:data.placement};
+    form.elements.start.value = data.filter.start;
+    form.elements.end.value = data.filter.end;
+    result.replaceChildren(renderCreative(data));
+  };
+  submit(form,'Comparar expressões',render);
+  const ownCount = companies.filter(row => row.details.relationship === 'aqualife' && row.status !== 'arquivado').length;
+  const header = panel(tagged('h2','Linguagem criativa'),tagged('p',
+    'Compare chamadas e CTAs literais da Aqualife e do mercado. A busca encontra trechos dentro das frases registradas.','muted'));
+  if (!ownCount) header.append(group('row',
+    tagged('p','Cadastre um perfil próprio da Aqualife para preencher esse lado da comparação.'),
+    button('Cadastrar perfil próprio',async () => {
+      ui.company = null;
+      await refresh('companies');
+      companyEditor({name:'Aqualife Aquarismo',details:{relationship:'aqualife'}});
+    })));
+  view.replaceChildren(header,panel(form),result);
+  await render({...filters,placement:filters.placement || 'publicacao'});
+}
+
+function renderCreative(data) {
+  const sample = panel(tagged('h3','Cobertura por tipo de distribuição'),
+    tagged('p',`${calendar(data.filter.start)} a ${calendar(data.filter.end)} · Uma observação recente por peça no período.`,'muted'));
+  const coverage = tagged('table');
+  coverage.append(tableHead(['Distribuição','Aqualife','Mercado']));
+  const coverageRows = tagged('tbody');
+  for (const [key,label] of placements) {
+    const row = tagged('tr');
+    const name = tagged('th',label);
+    name.scope = 'row';
+    row.append(name);
+    for (const side of ['aqualife','mercado']) {
+      const item = data.coverage.find(row => row.relationship === side && row.placement === key);
+      row.append(tagged('td', item ? `${item.transcribed} de ${item.pieces} com transcrição` : 'Sem registros'));
+    }
+    coverageRows.append(row);
+  }
+  coverage.append(coverageRows);
+  sample.append(group('table-wrap',coverage),tagged('p',
+    'Em publicações de perfis, a veiculação é desconhecida. A categoria de orgânico confirmado exige evidência. Contagens refletem a amostra registrada.','muted'));
+
+  const findings = panel(tagged('h3',placements.find(([id]) => id === data.placement)[1]));
+  if (!data.expressions.length) {
+    findings.append(tagged('p','Nenhuma chamada ou CTA literal encontrado neste recorte.'));
+    return group('stack',sample,findings);
+  }
+  const table = tagged('table');
+  table.append(tableHead(['Expressão observada','Aqualife','Mercado']));
+  const rows = tagged('tbody');
+  for (const item of data.expressions) {
+    const row = tagged('tr');
+    row.append(groupCell(group('stack',tagged('strong',item.label),tagged('small',item.field === 'cta' ? 'CTA' : 'Chamada'))));
+    for (const [side,count] of [['aqualife',item.own_count],['mercado',item.market_count]]) {
+      const examples = item.evidence.filter(evidence => evidence.relationship === side);
+      row.append(groupCell(group('stack',tagged('span',count ? (count === 1 ? '1 peça' : `${count} peças`) : 'Sem ocorrência registrada'),
+        ...examples.map(evidence => group('row',button(evidence.company,()=>showEvidence(evidence.id)),
+          link('Fonte original',evidence.url))))));
+    }
+    rows.append(row);
+  }
+  table.append(rows);
+  findings.append(group('table-wrap',table),tagged('p',
+    `Exibindo ${data.expressions.length} de ${data.expression_count} expressões. Maiúsculas, pontuação e espaços são normalizados. As evidências preservam a grafia original.`,'muted'));
+  return group('stack',sample,findings);
 }
 
 const actionLabels = {
