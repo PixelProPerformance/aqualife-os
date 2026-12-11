@@ -189,6 +189,39 @@ test('Radar: permissões reais, deduplicação, CSV, evidências privadas, exper
       assert.equal((await root.query('SELECT count(*)::int n FROM radar_capture')).rows[0].n,0);
     }
     assert.deepEqual((await call('/actions'))[0].evidence_ids,[]);
+
+    const own = await call('/companies',{method:'POST',status:201,json:{name:'Marca própria de teste',relationship:'aqualife'}});
+    const neighbor = await call('/companies',{method:'POST',status:201,actor:'other',json:{name:'Outra organização de teste'}});
+    await call('/companies/' + own.id,{method:'PUT',json:{name:'Marca própria de teste'}});
+    assert.equal((await call('/companies/' + own.id)).details.relationship,'aqualife');
+    const creative = {...pieceInput,observed_at:moment(6),source:'instagram',kind:'publicação',
+      url:'https://example.org/post-mercado',creative_call:'Água cristalina!',creative_cta:'Peça um orçamento'};
+    const competitor = await call('/pieces',{method:'POST',status:201,json:creative});
+    await call('/pieces',{method:'POST',status:201,json:{...creative,observed_at:moment(3)}});
+    const firstParty = await call('/pieces',{method:'POST',status:201,json:{...creative,company_id:own.id,
+      creative_call:'ÁGUA   CRISTALINA.',creative_cta:'Fale com a equipe',url:'https://example.org/post-proprio'}});
+    await call('/pieces',{method:'POST',status:201,actor:'other',json:{...creative,company_id:neighbor.id,
+      creative_call:'Frase privada de outro locatário',url:'https://example.org/post-outra-org'}});
+    await call('/pieces',{method:'POST',status:201,json:{...creative,kind:'anúncio identificado',
+      source:'meta_ads',creative_call:'Anúncio: água cristalina',url:'https://example.org/anuncio'}});
+    await call('/pieces',{method:'POST',status:400,json:{...creative,organic_basis:'Registro próprio de distribuição',
+      url:'https://example.org/post-organico'}});
+    await call('/pieces',{method:'POST',status:201,json:{...creative,company_id:own.id,organic_basis:'Registro próprio de distribuição',
+      evidence_url:'https://example.org/evidencia-distribuicao',url:'https://example.org/post-organico'}});
+    const language = await call('/creative-language?' + new URLSearchParams({company_id:company.id,placement:'publicacao',expression:'cristalina'}));
+    assert.equal(language.expression_count,1);
+    assert.equal(language.expressions[0].own_count,1);
+    assert.equal(language.expressions[0].market_count,1);
+    assert.equal(language.expressions[0].phrase,'água cristalina');
+    assert.ok(language.expressions[0].evidence.some(e=>e.id===firstParty.observation_id));
+    assert.ok(language.expressions[0].evidence.some(e=>e.url===creative.url && e.id!==competitor.observation_id));
+    const unfiltered = await call('/creative-language');
+    assert.ok(!unfiltered.expressions.some(e=>e.label.includes('outro locatário')));
+    assert.equal((await call('/creative-language?placement=anuncio')).expressions[0].market_count,1);
+    const organic = await call('/creative-language?placement=organico');
+    assert.ok(organic.expressions.every(e=>e.own_count===1 && e.market_count===0));
+    assert.ok(language.coverage.some(c=>c.relationship==='mercado' && c.placement==='publicacao' && c.pieces===1));
+
   } finally {
     try {
       if (server) await new Promise(resolve=>server.close(resolve));
@@ -218,7 +251,7 @@ test('Radar routes are mounted before the API fallback and require authenticatio
   if (server) await once(server,'listening');
   try {
     const base = live || `http://127.0.0.1:${server.address().port}`;
-    for (const path of ['/config','/report/pdf','/captures/' + randomUUID(),'/weeks']) {
+    for (const path of ['/config','/report/pdf','/captures/' + randomUUID(),'/weeks','/creative-language']) {
       const response = await fetch(base + prefix + path);
       assert.equal(response.status,401);
     }

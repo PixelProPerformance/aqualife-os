@@ -7,6 +7,7 @@ import {
 } from './inputs.js';
 import { active, audit, lockLibrary, validateCompany, record, filters, dataset, timeline, findings } from './library.js';
 import { headers, readCsv, csv, reportLimit, reportRows, sendPdf } from './exports.js';
+import { creativeLanguage } from './creative-language.js';
 
 const prefix = '/api/admin/observatorio';
 const captureUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2097152, files: 1, fields: 0 } }).single('capture');
@@ -151,7 +152,7 @@ export function registrarRadar({ app, query, withTransaction, exigeLogin }) {
     const result = await withTransaction(async client => {
       await lockLibrary(client, org);
       const { rows } = id
-        ? await client.query('UPDATE radar_company SET name=$2,status=$3,details=$4 WHERE organization_id=$1 AND id=$5 RETURNING id', [org,name,status,details,id])
+        ? await client.query("UPDATE radar_company SET name=$2,status=$3,details=jsonb_strip_nulls(jsonb_build_object('relationship',details->'relationship')) || $4::jsonb WHERE organization_id=$1 AND id=$5 RETURNING id", [org,name,status,details,id])
         : await client.query('INSERT INTO radar_company (organization_id,name,status,details) VALUES ($1,$2,$3,$4) RETURNING id', [org,name,status,details]);
       const row = exists(rows[0], 'Empresa');
       await audit(client, org, actor, row.id, id ? 'cadastro atualizado' : 'cadastro criado');
@@ -384,6 +385,13 @@ export function registrarRadar({ app, query, withTransaction, exigeLogin }) {
     const f = filters(req.query);
     res.json(findings(await dataset(db,req.radar.org,f,{limit:100}),f));
   }));
+  router.get('/creative-language', wrap(async (req,res) => {
+    const { company_id:marketCompany, ...filter } = filters(req.query);
+    const placement = choice(req.query.placement,['publicacao','organico','anuncio','pagina'],'tipo de distribuição') || 'publicacao';
+    const expression = text(req.query.expression,'expressão',250);
+    res.json(await creativeLanguage(db, req.radar.org, { ...filter, company_id:null }, { marketCompany, placement, expression }));
+  }));
+
   router.post('/compare', wrap(async (req,res) => {
     const { groups } = req.body;
     if (!Array.isArray(groups) || groups.length < 2 || groups.length > 4) fail('Compare de 2 a 4 grupos.');

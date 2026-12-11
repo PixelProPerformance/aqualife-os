@@ -111,7 +111,8 @@ export function sample(org, f, exportOnly = false) {
   return { args, sql: `
     WITH matches AS (
       SELECT o.id observation_id, o.observed_at, o.payload, p.id piece_id, p.source, p.details,
-             c.name company, c.status company_status,
+             c.name company, c.status company_status, p.company_id,
+             COALESCE(c.details->>'relationship','mercado') relationship,
              (p.details->>'kind'='página comercial' AND COALESCE((
                SELECT (prior.payload->'text',prior.payload->'offer',prior.payload->'cta',prior.payload->'destination')
                    IS DISTINCT FROM (o.payload->'text',o.payload->'offer',o.payload->'cta',o.payload->'destination')

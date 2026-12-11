@@ -39,6 +39,15 @@ No Railway, use `node scripts/radar-release.mjs --apply` no pre-deploy do servi�
 - Exporte PDF/CSV na seção Relatórios. Só entram os campos de resumo e URLs de observações marcadas para exportação. Imagens, anotações brutas, métricas de terceiros e briefings ficam fora desses arquivos. O limite é 1.000 peças por exportação. Os resumos semanais abrem o recorte vivo, sujeito à retenção. O comparador permite períodos mensais de duração equivalente.
 - A rotina do servidor revisa a cada 15 minutos. A segunda-feira às 8h no fuso de São Paulo marca a disponibilidade do último recorte semanal. A trava SQL evita execução simultânea. Remoção de dados vencidos é feita em lotes de 500. Alertas de nova oferta, novo anúncio e mudança em página são internos e silenciáveis.
 
+## Linguagem criativa
+
+1. Em Empresas, marque o cadastro dos canais próprios como **Perfil próprio da Aqualife**. Os demais cadastros entram no lado Mercado da comparação.
+2. Na Biblioteca, registre a URL direta da publicação ou anúncio e a evidência. Em **Serviço, região e análise da mensagem**, preencha **Chamada literal** ou **CTA literal** com trechos curtos, mantendo o texto da peça. Resumos existentes ficam na observação, sem virar transcrições automaticamente.
+3. Abra **Linguagem criativa** e filtre período, serviço, estado, fonte e empresa. A tela mostra contagens com evidências dos dois lados, cobertura de transcrição e busca por expressão. A comparação usa uma observação recente de cada peça em cada recorte, agrupa frases ignorando caixa, pontuação e espaços e preserva a grafia nas evidências.
+4. **Publicações em perfis** são peças com publicação identificada e distribuição desconhecida. Use **Orgânico confirmado** quando houver comprovação de distribuição e link de evidência. Anúncios identificados e páginas comerciais têm recortes próprios. A classificação se refere às peças registradas e a ferramenta não coleta a atividade das contas automaticamente.
+
+`GET /creative-language` recebe os filtros de período, estado, serviço, fonte e empresa, além de `placement` (`publicacao`, `organico`, `anuncio`, `pagina`) e `expression`. O filtro de empresa é aplicado ao lado Mercado. Os campos opcionais `creative_call`, `creative_cta` e `organic_basis` estão disponíveis no CSV. A distribuição orgânica exige `kind=publicação` e `evidence_url`.
+
 ## Fontes, cobertura e custos
 
 Documentação consultada em 10/12/2026. Nenhuma chamada autenticada com conta Aqualife foi executada.
