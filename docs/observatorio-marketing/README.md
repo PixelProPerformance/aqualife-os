@@ -27,6 +27,8 @@ No Railway, `positive-encouragement/aqualife-os` segue `main` e é a produção 
 
 A produção segue a branch principal automaticamente. Faça revisão do diff, passe pelo CI e valide em homologação separada antes de autorizar merge/deploy. Um rollback de código volta ao deploy anterior. Preserve as tabelas aditivas para uma retomada posterior. Não restaure banco nem mova volumes como parte do rollback do módulo.
 
+No Railway, use `node scripts/radar-release.mjs --apply` no pre-deploy do serviço web. O comando valida projeto, ambiente, serviço e banco e aplica as duas migrations em uma transação com trava de execução. Para uma validação de release em homologação, configure temporariamente o comando web `node scripts/start-radar-staging.mjs`. Ele executa o teste HTTP contra o processo web que acabou de subir e remove as duas organizações sintéticas da execução. O log `radar-staging-http` deve mostrar `PASS` antes de promover a revisão. Produção usa o comando de inicialização habitual.
+
 ## Rotina de uso
 
 - Cadastre a empresa como pendente ou selecione um candidato. Para validar, registre data e fonte. Cada classificação leva serviço, estado, município e evidência de atendimento quando disponível. Local da empresa, área declarada, local mostrado e região citada pelo anúncio são independentes.

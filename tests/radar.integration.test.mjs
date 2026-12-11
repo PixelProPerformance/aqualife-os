@@ -5,46 +5,82 @@ import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import pg from 'pg';
 import sharp from 'sharp';
+import bcrypt from 'bcryptjs';
+import { checkRadarDatabase, radarDb, radarDestination } from '../scripts/radar-release.mjs';
 
-const url = process.env.RADAR_TEST_DATABASE_URL || process.env.PG_TEST_URL;
+const live = process.env.RADAR_RAILWAY_SMOKE_URL;
+const url = live ? process.env.DATABASE_URL : (process.env.RADAR_TEST_DATABASE_URL || process.env.PG_TEST_URL);
 const prefix = '/api/admin/observatorio';
 
 test('Radar: permissões reais, deduplicação, CSV, evidências privadas, experimento e relatórios', {skip:!url}, async () => {
   const target = new URL(url);
-  assert.ok(['localhost','127.0.0.1'].includes(target.hostname), 'Execute em PostgreSQL de teste local.');
+  const isLocal = ['localhost','127.0.0.1'].includes(target.hostname);
+  const destination = live ? radarDestination() : null;
+  if (live) {
+    assert.equal(destination.name,'homologacao');
+    assert.equal(live,`http://127.0.0.1:${Number(process.env.PORT || 3000)}`);
+  } else assert.ok(isLocal,'Execute em PostgreSQL de teste local.');
+
   const schema = 'radar_test_' + randomUUID().replaceAll('-','');
-  const root = new pg.Client({connectionString:url});
+  const root = live ? radarDb() : new pg.Client({connectionString:url});
   await root.connect();
   let server;
+  let base = live;
+  let fixtures;
+  let runMaintenance;
   try {
-    await root.query(`CREATE SCHEMA ${schema}; SET search_path=${schema},public;
-      CREATE TABLE organization (id uuid PRIMARY KEY);
-      CREATE TABLE app_user (id uuid PRIMARY KEY, name text, email text, role text, organization_id uuid, ativo boolean);
-      CREATE TABLE revoked_token (jti text PRIMARY KEY,expires_at timestamptz)`);
-    for (const name of ['0001_radar.sql','0002_operations.sql']) {
-      const sql = await readFile(new URL('../migrations/radar/' + name,import.meta.url),'utf8');
-      await root.query(sql);
-      await root.query(sql);
+    if (live) await checkRadarDatabase(root,destination);
+    else {
+      await root.query(`CREATE SCHEMA ${schema}; SET search_path=${schema},public;
+        CREATE TABLE organization (id uuid PRIMARY KEY);
+        CREATE TABLE app_user (id uuid PRIMARY KEY, name text, email text, role text, organization_id uuid, ativo boolean);
+        CREATE TABLE revoked_token (jti text PRIMARY KEY,expires_at timestamptz)`);
+      for (const name of ['0001_radar.sql','0002_operations.sql']) {
+        const sql = await readFile(new URL('../migrations/radar/' + name,import.meta.url),'utf8');
+        await root.query(sql);
+        await root.query(sql);
+      }
     }
     const org = randomUUID();
     const otherOrg = randomUUID();
-    await root.query('INSERT INTO organization VALUES ($1),($2)', [org,otherOrg]);
+    fixtures = [org,otherOrg];
+    if (live) {
+      await root.query("INSERT INTO organization (id,name,type) VALUES ($1,'QA Radar temporário A','commercial'),($2,'QA Radar temporário B','commercial')",fixtures);
+    } else await root.query('INSERT INTO organization VALUES ($1),($2)',fixtures);
     const roles = {};
+    const tokens = {};
+    const password = randomUUID() + randomUUID();
+    const passwordHash = live ? await bcrypt.hash(password,10) : null;
     for (const [key,role,tenant] of [['admin','admin',org],['other','admin',otherOrg],['gestor','gestor',org],['client','cliente',org],['tech','tecnico',org],['seller','lojista',org]]) {
-      roles[key] = randomUUID();
-      await root.query('INSERT INTO app_user VALUES ($1,$2,$3,$4,$5,true)', [roles[key],key,key+'@tests.invalid',role,tenant]);
+      const id = randomUUID();
+      roles[key] = id;
+      const email = `radar-qa-${id}@tests.invalid`;
+      if (live) {
+        await root.query('INSERT INTO app_user (id,name,email,role,organization_id,ativo,senha_hash) VALUES ($1,$2,$3,$4,$5,true,$6)',
+          [id,key,email,role,tenant,passwordHash]);
+        const login = await fetch(base + '/api/login', {method:'POST', headers:{'content-type':'application/json'},
+          body:JSON.stringify({email,senha:password}),signal:AbortSignal.timeout(10000)});
+        assert.equal(login.status,200,`Login de ${role}`);
+        tokens[key] = (await login.json()).token;
+        assert.ok(tokens[key],`Sessão de ${role}`);
+      } else await root.query('INSERT INTO app_user VALUES ($1,$2,$3,$4,$5,true)',[id,key,email,role,tenant]);
     }
-    target.searchParams.set('options',`-c search_path=${schema},public`);
-    process.env.DATABASE_URL = target.href;
-    const { gerarToken } = await import('../src/auth.js');
-    const { app } = await import('../src/server.js');
-    const { maintainRadar } = await import('../src/radar/jobs.js');
-    const { query, withTransaction } = await import('../src/db.js');
-    server = app.listen(0,'127.0.0.1');
-    await once(server,'listening');
-    const tokens = Object.fromEntries(Object.entries(roles).map(([key,id])=>[key,gerarToken({id})]));
+    if (!live) {
+      target.searchParams.set('options',`-c search_path=${schema},public`);
+      process.env.DATABASE_URL = target.href;
+      const { gerarToken } = await import('../src/auth.js');
+      const { app } = await import('../src/server.js');
+      const { maintainRadar } = await import('../src/radar/jobs.js');
+      const { query, withTransaction } = await import('../src/db.js');
+      runMaintenance = () => maintainRadar(query,withTransaction);
+      server = app.listen(0,'127.0.0.1');
+      await once(server,'listening');
+      base = `http://127.0.0.1:${server.address().port}`;
+      for (const [key,id] of Object.entries(roles)) tokens[key] = gerarToken({id});
+    }
     async function call(path,{actor='admin',status=200,method='GET',json,form,attested=false}={}) {
-      const response = await fetch(`http://127.0.0.1:${server.address().port}${prefix}${path}`, {
+      const response = await fetch(base + prefix + path, {
+        signal:AbortSignal.timeout(15000),
         method,
         headers: { ...(actor ? {authorization:'Bearer '+tokens[actor]} : {}),
           ...(json ? {'content-type':'application/json'} : {}), ...(attested ? {'x-radar-capture-authorized':'true'} : {}) },
@@ -73,17 +109,17 @@ test('Radar: permissões reais, deduplicação, CSV, evidências privadas, exper
     }});
 
     const moment = offset => new Date(Date.now()-offset*60000).toISOString();
-    const base = {company_id:company.id,source:'site',url:'https://www.iana.org/domains/reserved',
+    const pieceInput = {company_id:company.id,source:'site',url:'https://www.iana.org/domains/reserved',
       observed_at:moment(40),text:'Fixture privada',kind:'página comercial',state:'RJ',city:'Rio de Janeiro',
       offer:'=HYPERLINK("fixture")',cta:'Orçamento',service, export_allowed:true};
-    const first = await call('/pieces',{method:'POST',status:201,json:base});
-    const duplicate = await call('/pieces',{method:'POST',json:base});
+    const first = await call('/pieces',{method:'POST',status:201,json:pieceInput});
+    const duplicate = await call('/pieces',{method:'POST',json:pieceInput});
     assert.equal(duplicate.duplicate,true);
     const next = await call('/pieces',{method:'POST',status:201,json:{
-      ...base,url:base.url+'?utm_medium=ref',observed_at:moment(20),text:'Segunda versão reservada',offer:'Oferta privada',export_allowed:false
+      ...pieceInput,url:pieceInput.url+'?utm_medium=ref',observed_at:moment(20),text:'Segunda versão reservada',offer:'Oferta privada',export_allowed:false
     }});
     assert.equal(first.piece_id,next.piece_id);
-    await call('/pieces',{method:'POST',actor:'other',json:base,status:404});
+    await call('/pieces',{method:'POST',actor:'other',json:pieceInput,status:404});
     await call('/observations/' + next.observation_id,{actor:'other',status:404});
 
     const pieces = await call('/pieces?state=RJ&' + new URLSearchParams({service,cta:'orçamento'}));
@@ -143,26 +179,45 @@ test('Radar: permissões reais, deduplicação, CSV, evidências privadas, exper
     assert.equal(pageAlert.observation_id,next.observation_id);
     await call('/alerts/' + pageAlert.observation_id,{method:'PUT',json:{kind:pageAlert.kind},status:204});
     assert.ok(!(await call('/alerts')).some(row=>row.kind === 'página alterada'));
-    await root.query("UPDATE radar_observation SET expires_at=now()-interval '1 minute' WHERE id=$1",[first.observation_id]);
+    await root.query("UPDATE radar_observation SET expires_at=now()-interval '1 minute' WHERE organization_id=$1 AND id=$2",
+      [org,first.observation_id]);
     await call('/captures/' + capture.id,{status:404});
-    await maintainRadar(query,withTransaction);
-    await maintainRadar(query,withTransaction);
-    assert.equal((await call('/weeks')).length,1);
+    if (!live) {
+      await runMaintenance();
+      await runMaintenance();
+      assert.equal((await call('/weeks')).length,1);
+      assert.equal((await root.query('SELECT count(*)::int n FROM radar_capture')).rows[0].n,0);
+    }
     assert.deepEqual((await call('/actions'))[0].evidence_ids,[]);
-    assert.equal((await root.query('SELECT count(*)::int n FROM radar_capture')).rows[0].n,0);
   } finally {
-    if (server) await new Promise(resolve=>server.close(resolve));
-    await root.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
-    await root.end();
+    try {
+      if (server) await new Promise(resolve=>server.close(resolve));
+      if (live && fixtures) await removeLiveFixtures(root,fixtures);
+      if (!live) await root.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+    } finally { await root.end(); }
   }
 });
 
-test('Radar routes are mounted before the API fallback and require authentication', async () => {
-  const { app } = await import('../src/server.js');
-  const server = app.listen(0,'127.0.0.1');
-  await once(server,'listening');
+async function removeLiveFixtures(db, organizations) {
+  await db.query('BEGIN');
   try {
-    const base = `http://127.0.0.1:${server.address().port}`;
+    for (const name of ['radar_action_evidence','radar_action','radar_identity','radar_observation','radar_piece',
+      'radar_channel','radar_company','radar_audit','radar_week','radar_source_setting','radar_access','app_user']) {
+      await db.query(`DELETE FROM ${name} WHERE organization_id=ANY($1::uuid[])`,[organizations]);
+    }
+    await db.query('DELETE FROM organization WHERE id=ANY($1::uuid[])', [organizations]);
+    await db.query('COMMIT');
+  } catch (error) {
+    await db.query('ROLLBACK');
+    throw error;
+  }
+}
+
+test('Radar routes are mounted before the API fallback and require authentication', async () => {
+  const server = live ? null : (await import('../src/server.js')).app.listen(0,'127.0.0.1');
+  if (server) await once(server,'listening');
+  try {
+    const base = live || `http://127.0.0.1:${server.address().port}`;
     for (const path of ['/config','/report/pdf','/captures/' + randomUUID(),'/weeks']) {
       const response = await fetch(base + prefix + path);
       assert.equal(response.status,401);
@@ -170,5 +225,5 @@ test('Radar routes are mounted before the API fallback and require authenticatio
     const response = await fetch(base + '/observatorio.html');
     assert.equal(response.status,200);
     assert.match(await response.text(), /Aqualife Radar/);
-  } finally { await new Promise(resolve=>server.close(resolve)); }
+  } finally { if (server) await new Promise(resolve=>server.close(resolve)); }
 });
