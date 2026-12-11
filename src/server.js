@@ -27,6 +27,8 @@ import { registrarOnboarding } from "./marketplace/onboarding.js";
 import { registrarCatalogo } from "./marketplace/catalog.js";
 import { registrarCarrinho } from "./marketplace/cart.js";
 import { registrarServicos, SERVICOS_SCHEMA } from "./servicos.js";
+import { registrarRadar } from "./radar/index.js";
+import { startRadarJobs } from "./radar/jobs.js";
 import { registrarManutencoesManuais } from "./manutencoes-manuais.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -340,6 +342,7 @@ const loja = registrarLoja({ app, query, withTransaction, exigeLogin, exigeAdmin
 
 // Pacotes e visitas manuais — rotas antes do fallback /api e wildcard.
 registrarManutencoesManuais({app,query,withTransaction,exigeLogin,exigeAdmin});
+registrarRadar({app,query,withTransaction,exigeLogin});
 
 // ── Serviços (oportunidades de manutenção: técnico ↔ Aqualife) ──
 const servicos = registrarServicos({ app, query, withTransaction, exigeLogin, exigeAdmin, enviarEmail,
@@ -4050,6 +4053,7 @@ async function start() {
   }
   await garantirSchema();
   marketplacePreparation.startExpiration();
+  if (process.env.RADAR_JOBS_ENABLED === "true") startRadarJobs(query, withTransaction);
   app.listen(PORT, "0.0.0.0", () =>
     console.log(`🌊 Aqualife OS — Railway — porta ${PORT} — IA: ${Boolean(IA_KEY)}`)
   );
