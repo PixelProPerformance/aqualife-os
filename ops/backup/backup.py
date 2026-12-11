@@ -253,8 +253,25 @@ def legacy_preflight(dsn):
         connection.close()
 
 
+def verify_one_shot_destination():
+    expected_bucket = "aqualife-production-backups-93-lfm"
+    expected_endpoint = "https://t3.storageapi.dev"
+    if (os.environ.get("RAILWAY_PROJECT_ID") != "5b0e93d9-9212-46ad-be57-90e4106a5452"
+            or os.environ.get("RAILWAY_ENVIRONMENT_ID") != "72882150-da0a-4061-a6e3-aff87f0928b9"
+            or os.environ.get("RAILWAY_SERVICE_ID") != "03770de5-11ba-4d1a-9237-7eace2bb5316"
+            or os.environ.get("BACKUP_EXPECTED_DATABASE") != "railway"
+            or os.environ.get("BACKUP_ACTION", "") != ""
+            or os.environ.get("BACKUP_BUCKET") != expected_bucket
+            or os.environ.get("AWS_ENDPOINT_URL", "").rstrip("/") != expected_endpoint):
+        raise RuntimeError("ONE_SHOT_DESTINATION_NOT_AUTHORIZED")
+    boto3.client("s3", endpoint_url=expected_endpoint,
+                 config=Config(s3={"addressing_style": "virtual"})).head_bucket(Bucket=expected_bucket)
+    print(json.dumps({"step": "approved_s3_destination_verified", "bucket": expected_bucket}), flush=True)
+
+
 if __name__ == "__main__":
     try:
+        verify_one_shot_destination()
         with readonly_dsn() as dsn:
             if os.environ.get("BACKUP_ACTION") == "legacy-preflight":
                 legacy_preflight(dsn)
