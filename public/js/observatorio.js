@@ -73,6 +73,8 @@ const LocalInput = new Intl.DateTimeFormat('sv-SE', {
 const when = value => value ? DateTime.format(new Date(value)) : unavailable;
 const localInput = value => LocalInput.format(new Date(value)).replace(' ', 'T');
 const calendar = value => value ? value.split('-').reverse().join('/') : unavailable;
+const sampleSize = ({pieces,captures}) =>
+  `${pieces} ${pieces === 1 ? 'peça' : 'peças'} · ${captures} ${captures === 1 ? 'observação' : 'observações'}`;
 const sourceName = id => config.sources.find(source => source.id === id)?.name || id;
 const sourceOptions = () => config.sources.map(({id,name}) => [id,name]);
 const stateOptions = ['RJ', 'SP'];
@@ -256,7 +258,7 @@ async function overview() {
 
 function renderFindings(findings) {
   const node = panel(tagged('h2','Achados e próximos testes'),
-    tagged('p',`${calendar(findings.sample.start)} a ${calendar(findings.sample.end)} · ${findings.sample.pieces} peças · ${findings.sample.captures} observações`,'muted'),
+    tagged('p',`${calendar(findings.sample.start)} a ${calendar(findings.sample.end)} · ${sampleSize(findings.sample)}`,'muted'),
     tagged('p',findings.limitations,'muted'));
   if (findings.message) node.append(tagged('p', findings.message));
   for (const conclusion of findings.conclusions) {
@@ -457,6 +459,7 @@ async function editObservation(piece, prior, initial = {}) {
     data.export_allowed = allowed.checked;
     data.needs_review = data.needs_review === 'on';
     const result = await request('/pieces',{method:'POST',json:data});
+    await refresh();
     return showPiece(result.piece_id);
   },feedback);
 }
@@ -492,7 +495,7 @@ async function library(page = 0) {
   const data = await request('/pieces?' + qs({...ui.filter,page}));
   const heading = panel(group('row between',tagged('h2',ui.filter.review ? 'Fila de revisão' : 'Biblioteca de conteúdos e anúncios'),
     group('row',button('Importar CSV',csvEditor),button('Registrar observação',() => editObservation(null,null,ui.filter),true))),
-    tagged('p',`${data.pieces} peças · ${data.captures} observações · ${calendar(data.filter.start)} a ${calendar(data.filter.end)}`,'muted'),
+    tagged('p',`${sampleSize(data)} · ${calendar(data.filter.start)} a ${calendar(data.filter.end)}`,'muted'),
     group('row',button(ui.listStyle === 'cards' ? 'Mostrar lista' : 'Mostrar cartões',() => {
       ui.listStyle = ui.listStyle === 'cards' ? 'list' : 'cards';
       return library(page);
@@ -558,6 +561,7 @@ async function showPiece(id, before) {
     ...(config.can_grant ? [button('Excluir evidência', async () => {
       if (!window.confirm('Excluir esta observação e suas capturas?')) return;
       await request('/observations/' + row.id,{method:'DELETE'});
+      await refresh();
       await showPiece(id);
     })] : [])));
     if (row.changed && piece.details.kind === 'página comercial') block.append(tagged('span','Mudança em relação à observação anterior','pill'));
@@ -578,6 +582,7 @@ function editTaxonomy(piece) {
   submit(form,'Salvar classificação',async data => {
     data.needs_review = data.needs_review === 'on';
     await request('/pieces/' + piece.id,{method:'PUT',json:data});
+    await refresh();
     await showPiece(piece.id);
   },feedback);
 }
@@ -589,6 +594,7 @@ function mergePiece(piece) {
   submit(form,'Confirmar mesclagem',async data => {
     if (!window.confirm('Confirmar mesclagem das peças?')) return;
     const result = await request('/pieces/' + piece.id + '/merge',{method:'POST',json:data});
+    await refresh();
     await showPiece(result.id);
   },error);
 }
@@ -658,7 +664,7 @@ async function compare() {
     const result = await request('/compare',{method:'POST',json:{groups:selection,filter:common}});
     const items = result.groups.map(({filter,data},index) => panel(
       tagged('h3',`Grupo ${index+1} · ${companies.find(item=>item.id === filter.company_id)?.name || 'Todas as empresas'}`),
-      tagged('p',`${calendar(filter.start)} a ${calendar(filter.end)} · ${data.pieces} peças · ${data.captures} observações`),
+      tagged('p',`${calendar(filter.start)} a ${calendar(filter.end)} · ${sampleSize(data)}`),
       pairs([['Anúncios',String(data.ads)],['Ofertas',String(data.offers)],['Mudanças de página',String(data.page_changes)],
         ['Cobertura',Object.entries(data.coverage).map(([id,count])=>sourceName(id) + ' (' + count + ')').join(', ') || 'Sem registros']]),
       renderPieces(data.records,'list')));
