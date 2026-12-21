@@ -104,11 +104,11 @@ export function orcar(cp, cidade, wt, vol, plano, pgto) {
   };
 
   let acc = base;
-  if (p.desc > 0) acc *= 1 - p.desc;
+  if (p.desc > 0) acc += -acc * p.desc;
   // Desconto adicional de 5/10/20% só para pacotes integralmente antecipados.
   // Aplicado sequencialmente, preservando os descontos de compromisso existentes.
-  if (p.antecipado) acc *= 1 - p.desc_antecipado;
-  if (pg.aj !== 0) acc *= 1 + pg.aj;
+  if (p.antecipado) acc += -acc * p.desc_antecipado;
+  if (pg.aj !== 0) acc += acc * pg.aj;
   const visita = Math.round(acc * 100) / 100;
   const visitas = p.visitas || (p.m ? p.vm * p.m : 1);
 
