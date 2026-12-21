@@ -1,0 +1,18 @@
+name: Agendamento semanal e pacotes antecipados
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  booking-pricing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --check src/pricing.js
+      - run: node --check src/server.js
+      - run: node --test tests/agendamento-pacotes-antecipados.test.mjs

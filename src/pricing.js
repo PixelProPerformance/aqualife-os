@@ -44,13 +44,23 @@ const PRECOS = {
 };
 export const TNOME = { freshwater: "Água doce", marine: "Marinho", pond: "Lago" };
 export const PLANOS = {
-  avulsa:     { nome: "Avulsa",             vm: 1, m: 0,  desc: 0,   parcelas: 1 },
-  mensal:     { nome: "Mensal",             vm: 1, m: 1,  desc: .05, recorrente: true },
-  mensal_2x:  { nome: "Mensal · 2 visitas", vm: 2, m: 1,  desc: .07, recorrente: true },
-  trimestral: { nome: "Trimestral",         vm: 1, m: 3,  desc: .12, parcelas: 3 },
-  semestral:  { nome: "Semestral",          vm: 1, m: 6,  desc: .18, parcelas: 6 },
-  anual:      { nome: "Anual",              vm: 1, m: 12, desc: .25, parcelas: 12 },
+  avulsa:       { nome: "Avulsa",                vm: 1, m: 0,  visitas: 1, desc: 0,   parcelas: 1, frequencia: "avulsa" },
+  mensal:       { nome: "Mensal · 1x/mês",       vm: 1, m: 1,  visitas: 1, desc: .05, recorrente: true, frequencia: "mensal" },
+  mensal_2x:    { nome: "Mensal · 2x/mês",       vm: 2, m: 1,  visitas: 2, desc: .07, recorrente: true, frequencia: "quinzenal" },
+  semanal:      { nome: "Mensal · 1x/semana",    vm: 4, m: 1,  visitas: 4, desc: 0,   recorrente: true, frequencia: "semanal" },
+  trimestral:   { nome: "Pacote 3 meses",        vm: 1, m: 3,  visitas: 3,  desc: .12, desc_antecipado: .05, antecipado: true, parcelas: 1, frequencia: "mensal" },
+  semestral:    { nome: "Pacote 6 meses",        vm: 1, m: 6,  visitas: 6,  desc: .18, desc_antecipado: .10, antecipado: true, parcelas: 1, frequencia: "mensal" },
+  anual:        { nome: "Pacote 12 meses",       vm: 1, m: 12, visitas: 12, desc: .25, desc_antecipado: .20, antecipado: true, parcelas: 1, frequencia: "mensal" },
+  quinzenal_trimestral: { nome: "Pacote 3 meses · 2x/mês",  vm: 2, m: 3,  visitas: 6,  desc: .12, desc_antecipado: .05, antecipado: true, parcelas: 1, frequencia: "quinzenal" },
+  quinzenal_semestral:  { nome: "Pacote 6 meses · 2x/mês",  vm: 2, m: 6,  visitas: 12, desc: .18, desc_antecipado: .10, antecipado: true, parcelas: 1, frequencia: "quinzenal" },
+  quinzenal_anual:      { nome: "Pacote 12 meses · 2x/mês", vm: 2, m: 12, visitas: 24, desc: .25, desc_antecipado: .20, antecipado: true, parcelas: 1, frequencia: "quinzenal" },
+  semanal_trimestral:   { nome: "Pacote 3 meses · semanal",  vm: 4, m: 3,  visitas: 13, desc: .12, desc_antecipado: .05, antecipado: true, parcelas: 1, frequencia: "semanal" },
+  semanal_semestral:    { nome: "Pacote 6 meses · semanal",  vm: 4, m: 6,  visitas: 26, desc: .18, desc_antecipado: .10, antecipado: true, parcelas: 1, frequencia: "semanal" },
+  semanal_anual:        { nome: "Pacote 12 meses · semanal", vm: 4, m: 12, visitas: 52, desc: .25, desc_antecipado: .20, antecipado: true, parcelas: 1, frequencia: "semanal" },
 };
+export const PACOTES_ANTECIPADOS = Object.freeze(["trimestral", "semestral", "anual",
+  "quinzenal_trimestral", "quinzenal_semestral", "quinzenal_anual",
+  "semanal_trimestral", "semanal_semestral", "semanal_anual"]);
 const PGTOS = {
   BR: {
     pix:              { nome: "PIX",                   aj: -.05, tag: "mais barato" },
@@ -81,8 +91,10 @@ export function orcar(cp, cidade, wt, vol, plano, pgto) {
   const r = rotear(cp, cidade);
   if (!(r in REG)) return { atende: false, regiao: r };
   const info = REG[r], pais = info.pais;
-  if (!pgto || !(pgto in PGTOS[pais])) pgto = pais === "BR" ? "pix" : "mbway";
-  const pg = PGTOS[pais][pgto], p = PLANOS[plano] || PLANOS.avulsa;
+  const p = PLANOS[plano] || PLANOS.avulsa;
+  if (!pgto || !(pgto in PGTOS[pais]) || (p.antecipado && pais === "BR" && !["pix","cartao"].includes(pgto)))
+    pgto = pais === "BR" ? "pix" : "mbway";
+  const pg = PGTOS[pais][pgto];
   const [base, frot] = faixa(pais, wt, vol);
 
   if (base === SC) return {
@@ -93,18 +105,24 @@ export function orcar(cp, cidade, wt, vol, plano, pgto) {
 
   let acc = base;
   if (p.desc > 0) acc += -acc * p.desc;
+  // Desconto adicional de 5/10/20% só para pacotes integralmente antecipados.
+  // Aplicado sequencialmente, preservando os descontos de compromisso existentes.
+  if (p.antecipado) acc += -acc * p.desc_antecipado;
   if (pg.aj !== 0) acc += acc * pg.aj;
   const visita = Math.round(acc * 100) / 100;
+  const visitas = p.visitas || (p.m ? p.vm * p.m : 1);
 
   return {
     atende: true, sob_consulta: false, regiao: r, regiao_nome: info.nome,
     pais, moeda: info.moeda, sim: info.sim, faixa: frot,
     plano, plano_nome: p.nome, vm: p.vm, meses: p.m,
+    frequencia: p.frequencia, total_visitas: visitas,
+    antecipado: Boolean(p.antecipado), desconto_antecipado_pct: Math.round((p.desc_antecipado || 0) * 100),
     recorrente: Boolean(p.recorrente),
     parcelas: p.parcelas || 1,
     pagamento: pgto, pagamento_nome: pg.nome,
     valor_visita: visita,
-    valor_mensal: p.m ? Math.round(visita * p.vm * 100) / 100 : 0,
-    valor_total:  p.m ? Math.round(visita * p.vm * p.m * 100) / 100 : visita,
+    valor_mensal: p.recorrente ? Math.round(visita * p.vm * 100) / 100 : 0,
+    valor_total: Math.round(visita * visitas * 100) / 100,
   };
 }

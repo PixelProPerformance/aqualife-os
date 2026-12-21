@@ -942,6 +942,12 @@ body.fmbar-on .nav-pub{top:34px}
             <div class="campo"><label>Telefone / WhatsApp *</label><input class="inp" type="tel" id="tel" placeholder="(00) 00000-0000"></div>
           </div>
         </div>
+        <div class="af-sec">
+          <label style="display:flex;align-items:flex-start;gap:10px;font-size:13px;color:var(--corpo);line-height:1.5">
+            <input type="checkbox" id="aceiteTermoAgenda" style="margin-top:3px">
+            <span>Li e aceito os <a href="/termo-agendamento.html" target="_blank" rel="noopener noreferrer">Termos de Serviço da Aqualife</a> antes de efetuar o pagamento.</span>
+          </label>
+        </div>
         <div class="af-sec" id="datas-wrap">
           <div class="af-tit"><span class="af-num">4</span><h3>Quando prefere a visita</h3></div>
           <div class="af-r2">
@@ -1340,12 +1346,29 @@ const PRECOS={
 };
 const TNOME={freshwater:"Água doce",marine:"Marinho",pond:"Lago"};
 const PLANOS={
-  avulsa:    {nome:"Avulsa",             vm:1, m:0,  desc:0},
-  mensal:    {nome:"Mensal",             vm:1, m:1,  desc:.05},
-  mensal_2x: {nome:"Mensal · 2 visitas", vm:2, m:1,  desc:.07},
-  trimestral:{nome:"Trimestral",         vm:1, m:3,  desc:.12},
-  semestral: {nome:"Semestral",          vm:1, m:6,  desc:.18},
-  anual:     {nome:"Anual",              vm:1, m:12, desc:.25},
+  avulsa:    {nome:"Avulsa",vm:1,m:0,visitas:1,desc:0,frequencia:"avulsa"},
+  mensal:    {nome:"Mensal · 1x/mês",vm:1,m:1,visitas:1,desc:.05,recorrente:true,frequencia:"mensal"},
+  mensal_2x: {nome:"Mensal · 2x/mês",vm:2,m:1,visitas:2,desc:.07,recorrente:true,frequencia:"quinzenal"},
+  semanal:   {nome:"Mensal · 1x/semana",vm:4,m:1,visitas:4,desc:0,recorrente:true,frequencia:"semanal"},
+  trimestral:{nome:"Pacote 3 meses",vm:1,m:3,visitas:3,desc:.12,extra:.05,antecipado:true,frequencia:"mensal"},
+  semestral: {nome:"Pacote 6 meses",vm:1,m:6,visitas:6,desc:.18,extra:.10,antecipado:true,frequencia:"mensal"},
+  anual:     {nome:"Pacote 12 meses",vm:1,m:12,visitas:12,desc:.25,extra:.20,antecipado:true,frequencia:"mensal"},
+  quinzenal_trimestral:{nome:"Pacote 3 meses · 2x/mês",vm:2,m:3,visitas:6,desc:.12,extra:.05,antecipado:true,frequencia:"quinzenal"},
+  quinzenal_semestral: {nome:"Pacote 6 meses · 2x/mês",vm:2,m:6,visitas:12,desc:.18,extra:.10,antecipado:true,frequencia:"quinzenal"},
+  quinzenal_anual:     {nome:"Pacote 12 meses · 2x/mês",vm:2,m:12,visitas:24,desc:.25,extra:.20,antecipado:true,frequencia:"quinzenal"},
+  semanal_trimestral:  {nome:"Pacote 3 meses · semanal",vm:4,m:3,visitas:13,desc:.12,extra:.05,antecipado:true,frequencia:"semanal"},
+  semanal_semestral:   {nome:"Pacote 6 meses · semanal",vm:4,m:6,visitas:26,desc:.18,extra:.10,antecipado:true,frequencia:"semanal"},
+  semanal_anual:       {nome:"Pacote 12 meses · semanal",vm:4,m:12,visitas:52,desc:.25,extra:.20,antecipado:true,frequencia:"semanal"}
+};
+const FREQUENCIAS={
+  mensal:{nome:"1x por mês",planos:["avulsa","mensal","trimestral","semestral","anual"]},
+  quinzenal:{nome:"2x por mês",planos:["mensal_2x","quinzenal_trimestral","quinzenal_semestral","quinzenal_anual"]},
+  semanal:{nome:"1x por semana",planos:["semanal","semanal_trimestral","semanal_semestral","semanal_anual"]}
+};
+const TERMOS_PLANOS={
+  "avulsa":0,"mensal":1,"mensal_2x":1,"semanal":1,"trimestral":3,"semestral":6,"anual":12,
+  "quinzenal_trimestral":3,"quinzenal_semestral":6,"quinzenal_anual":12,
+  "semanal_trimestral":3,"semanal_semestral":6,"semanal_anual":12
 };
 const PGTOS={
   BR:{
@@ -1379,8 +1402,10 @@ function orcar(cp,cidade,wt,vol,plano,pgto){
   const r=rotear(cp,cidade);
   if(!(r in REG)) return {atende:false, regiao:r};
   const info=REG[r], pais=info.pais;
-  if(!pgto||!(pgto in PGTOS[pais])) pgto=pais==="BR"?"pix":"mbway";
-  const pg=PGTOS[pais][pgto], p=PLANOS[plano];
+  const p=PLANOS[plano]||PLANOS.avulsa;
+  if(!pgto||!(pgto in PGTOS[pais])||(p.antecipado&&pais==="BR"&&!["pix","cartao"].includes(pgto)))
+    pgto=pais==="BR"?"pix":"mbway";
+  const pg=PGTOS[pais][pgto];
   const [base,frot]=faixa(pais,wt,vol);
 
   if(base===SC) return {
@@ -1395,19 +1420,25 @@ function orcar(cp,cidade,wt,vol,plano,pgto){
     const d=-acc*p.desc; acc+=d;
     mem.push({l:`Plano ${p.nome}`, i:`−${Math.round(p.desc*100)}% por compromisso`, v:d, neg:true});
   }
+  if(p.antecipado){
+    const d=-acc*p.extra;acc+=d;
+    mem.push({l:"Desconto adicional pelo pagamento integral",i:`−${Math.round(p.extra*100)}% · pago no ato`,v:d,neg:true});
+  }
   if(pg.aj!==0){
     const d=acc*pg.aj; acc+=d;
     mem.push({l:pg.nome, i:`${pg.aj<0?"-":"+"}${Math.abs(Math.round(pg.aj*100))}%`, v:d, neg:pg.aj<0});
   }
   const visita=Math.round(acc*100)/100;
+  const visitas=p.visitas||(p.m?p.vm*p.m:1);
   return {
     atende:true, sob_consulta:false, regiao:r, regiao_nome:info.nome,
     pais, moeda:info.moeda, sim:info.sim, faixa:frot, mem,
     plano, plano_nome:p.nome, vm:p.vm, meses:p.m,
+    total_visitas:visitas, frequencia:p.frequencia, antecipado:!!p.antecipado,
     pagamento:pgto, pagamento_nome:pg.nome,
     valor_visita:visita,
-    valor_mensal: p.m ? Math.round(visita*p.vm*100)/100 : 0,
-    valor_total:  p.m ? Math.round(visita*p.vm*p.m*100)/100 : visita,
+    valor_mensal:p.recorrente?Math.round(visita*p.vm*100)/100:0,
+    valor_total:Math.round(visita*visitas*100)/100,
   };
 }
 
@@ -1464,59 +1495,70 @@ function pintar(){
   +`<div class="q-row tot"><span class="rl"><b>Por visita</b></span>
     <span class="rv">${fmtV(q.sim,q.valor_visita)}</span></div>`;
 
-  // Calcular rótulo correcto para o bloco de destaque
+  // Painel de orçamento: recorrência mensal não é cobrança integral de 12 meses.
+  const pp=PLANOS[plano];
   let mesHtml;
   if(!q.meses){
-    mesHtml=`<div class="q-mes">
-      <div class="mk">Valor da visita</div>
-      <div class="mv">${fmtV(q.sim,q.valor_visita)}</div>
-      <div class="ms">sem compromisso · ${q.pagamento_nome}</div></div>`;
-  } else {
-    // Planos com compromisso: mostrar TOTAL e "por visita" pequeno
-    mesHtml=`<div class="q-mes">
-      <div class="mk">Você paga (valor total do pacote)</div>
+    mesHtml=`<div class="q-mes"><div class="mk">Visita avulsa</div><div class="mv">${fmtV(q.sim,q.valor_visita)}</div>
+      <div class="ms">1 visita · ${q.pagamento_nome}</div></div>`;
+  }else if(pp.antecipado){
+    mesHtml=`<div class="q-mes"><div class="mk">Pagamento integral no ato · ${q.meses} meses</div>
       <div class="mv">${fmtV(q.sim,q.valor_total)}</div>
-      <div class="ms">${q.vm*q.meses} visita${q.vm*q.meses>1?'s':''} · ${fmtV(q.sim,q.valor_visita)}/visita · ${q.pagamento_nome}</div></div>`;
+      <div class="ms">${q.total_visitas} visitas incluídas · ${fmtV(q.sim,q.valor_visita)}/visita · ${q.pagamento_nome}</div></div>`;
+  }else{
+    mesHtml=`<div class="q-mes"><div class="mk">Assinatura mensal recorrente</div>
+      <div class="mv">${fmtV(q.sim,q.valor_mensal)}/mês</div>
+      <div class="ms">${q.total_visitas} visitas por ciclo mensal · ${q.pagamento_nome}</div></div>`;
   }
   const mes=mesHtml;
-
-  const planOpts=Object.keys(PLANOS).map(k=>{
+  const freqAtual=pp.frequencia==="avulsa"?"mensal":pp.frequencia;
+  const freqOpts=Object.keys(FREQUENCIAS).map(k=>
+    `<div class="q-plan ${k===freqAtual?"on":""}" data-freq="${k}"><span class="pn">${FREQUENCIAS[k].nome}</span></div>`).join("");
+  const planosMostrados=FREQUENCIAS[freqAtual].planos;
+  const planOpts=planosMostrados.map(k=>{
     const o=orcar(s.cep,s.cid,s.wt,s.vol,k,pgto);
-    const eco=PLANOS[k].desc>0?`<span class="save">−${Math.round(PLANOS[k].desc*100)}% por visita</span>`:"";
-    // Para planos com compromisso: mostrar valor TOTAL (o que o cliente paga de vez)
-    const temMeses = PLANOS[k].m > 0;
-    const valorExibir = (o.atende&&!o.sob_consulta)
-      ? (temMeses ? o.valor_total : o.valor_visita)
-      : null;
-    const labelValor = temMeses ? "total" : "visita";
-    return `<div class="q-plan ${k===plano?'on':''}" data-p="${k}">
-      <span class="pn">${PLANOS[k].nome} ${eco}</span>
-      <span class="pv" title="${labelValor}">${valorExibir!==null?fmtV(o.sim,valorExibir):"—"}</span></div>`;
+    const dados=PLANOS[k];
+    const total=(o.atende&&!o.sob_consulta)?(dados.recorrente?o.valor_mensal:o.valor_total):null;
+    const label=dados.antecipado?"Pagar integralmente":dados.recorrente?"Cobrança mensal":"Visita avulsa";
+    const eco=dados.antecipado?`<span class="save">+${Math.round(dados.extra*100)}% de desconto pelo pré-pagamento</span>`:"";
+    return `<div class="q-plan ${k===plano?"on":""}" data-p="${k}">
+      <span class="pn">${dados.nome} ${eco}<small style="display:block;color:var(--suave);font-weight:400">${dados.visitas} visita${dados.visitas!==1?"s":""} · ${label}</small></span>
+      <span class="pv">${total!==null?fmtV(o.sim,total):"—"}</span></div>`;
   }).join("");
-
-  const pgOpts=Object.keys(pgList).map(k=>{
+  // Plano pré-pago deve ser quitado num único pagamento, por PIX ou cartão à vista.
+  const opcoesPagamento=pp.antecipado&&q.pais==="BR"?["pix","cartao"]:Object.keys(pgList);
+  const pgOpts=opcoesPagamento.map(k=>{
     const o=orcar(s.cep,s.cid,s.wt,s.vol,plano,k);
-    const aj=pgList[k].aj;
-    const tag=pgList[k].tag?`<span class="save">${pgList[k].tag}</span>`
-              :aj>0?`<span class="save" style="color:var(--atencao)">+${Math.round(aj*100)}%</span>`:"";
-    // Mostrar sempre o valor TOTAL do período (mesmas regras dos planos)
-    const temMeses = PLANOS[plano].m > 0;
-    const valorExibir = (o.atende&&!o.sob_consulta)
-      ? (temMeses ? o.valor_total : o.valor_visita)
-      : null;
-    return `<div class="q-plan ${k===pgto?'on':''}" data-g="${k}">
-      <span class="pn">${pgList[k].nome} ${tag}</span>
-      <span class="pv">${valorExibir!==null?fmtV(o.sim,valorExibir):"—"}</span></div>`;
+    const dadosPg=pgList[k],aj=dadosPg.aj;
+    const tag=dadosPg.tag?`<span class="save">${dadosPg.tag}</span>`
+      :aj>0?`<span class="save" style="color:var(--atencao)">+${Math.round(aj*100)}%</span>`:"";
+    const valorExibir=(o.atende&&!o.sob_consulta)?(pp.recorrente?o.valor_mensal:o.valor_total):null;
+    return `<div class="q-plan ${k===q.pagamento?"on":""}" data-g="${k}">
+      <span class="pn">${dadosPg.nome} ${tag}</span><span class="pv">${valorExibir!==null?fmtV(o.sim,valorExibir):"—"}</span></div>`;
   }).join("");
-
+  const notaAgenda=pp.frequencia==="semanal"?`<p class="fine" style="padding:0 20px 12px">1 visita por semana. ${pp.antecipado?"Este pacote inclui "+pp.visitas+" visitas ao longo do prazo.":"Na assinatura mensal são 4 visitas por ciclo."} As próximas datas serão confirmadas pela Aqualife.</p>`:"";
   box.innerHTML=`
     <div class="q-region"><span class="rn">${q.regiao_nome}</span><span class="rt">atendemos</span></div>
     <div class="q-receipt">${rec}</div>
     ${mes}
-    <div class="q-plans"><div class="q-plans-tit">Plano · preço por visita</div>${planOpts}</div>
+    <div class="q-plans"><div class="q-plans-tit">Frequência das visitas</div>${freqOpts}</div>
+    <div class="q-plans"><div class="q-plans-tit">Duração e modalidade</div>${planOpts}</div>
+    ${notaAgenda}
     <div class="q-plans"><div class="q-plans-tit">Forma de pagamento</div>${pgOpts}</div>`;
 
-  box.querySelectorAll("[data-p]").forEach(el=>el.onclick=()=>{plano=el.dataset.p;pintar()});
+  box.querySelectorAll("[data-freq]").forEach(el=>el.onclick=()=>{
+    const proxima=el.dataset.freq;
+    const duracao=TERMOS_PLANOS[plano];
+    const opcoes=FREQUENCIAS[proxima].planos;
+    plano=opcoes.find(k=>TERMOS_PLANOS[k]===duracao)||opcoes[0];
+    if(PLANOS[plano].antecipado&&q.pais==="BR"&&!["pix","cartao"].includes(pgto))pgto="pix";
+    pintar();
+  });
+  box.querySelectorAll("[data-p]").forEach(el=>el.onclick=()=>{
+    plano=el.dataset.p;
+    if(PLANOS[plano].antecipado&&q.pais==="BR"&&!["pix","cartao"].includes(pgto))pgto="pix";
+    pintar();
+  });
   box.querySelectorAll("[data-g]").forEach(el=>el.onclick=()=>{pgto=el.dataset.g;pintar()});
 
   // Guarda o orçamento atual e habilita o "Continuar"
@@ -1557,10 +1599,12 @@ function renderResumo2(q,s){
     const valor = rec ? q.valor_mensal : q.valor_total;
     linhas=`
       <div class="q-row"><span class="rl"><b>${TNOME[s.wt]}</b><i>${s.vol} L · ${q.regiao_nome}</i></span></div>
-      <div class="q-row"><span class="rl"><b>Plano ${PLANOS[plano].nome}</b><i>${q.pagamento_nome}</i></span></div>
+      <div class="q-row"><span class="rl"><b>Plano ${PLANOS[plano].nome}</b><i>${q.total_visitas} visita${q.total_visitas!==1?"s":""} · ${q.pagamento_nome}</i></span></div>
       <div class="q-row tot"><span class="rl"><b>${valorLabel}</b></span><span class="rv">${fmtV(q.sim,valor)}</span></div>
-      ${rec?`<p class="fine" style="margin-top:8px">Cobrança automática todo mês. Cancele quando quiser.</p>`
-           :parc>1?`<p class="fine" style="margin-top:8px">Em até ${parc}x sem juros no cartão.</p>`:""}`;
+      ${PLANOS[plano].antecipado
+        ?`<p class="fine" style="margin-top:8px"><b>Pagamento único integral no ato.</b> Desconto adicional de ${Math.round(PLANOS[plano].extra*100)}% já incluído. Não haverá cobrança mensal nem parcelamento. As datas das visitas serão confirmadas pela equipa.</p>`
+        :rec?`<p class="fine" style="margin-top:8px">Cobrança automática mensal. ${q.total_visitas} visita${q.total_visitas!==1?"s":""} por ciclo.</p>`
+        :parc>1?`<p class="fine" style="margin-top:8px">Em até ${parc}x sem juros no cartão.</p>`:""}`;
   } else {
     linhas=`<div class="q-empty" style="color:var(--corpo)">${TNOME[s.wt]} · ${q.regiao_nome||"sua região"}<br><br>
       Vamos combinar tudo pelo WhatsApp, sem compromisso.</div>`;
@@ -1571,7 +1615,9 @@ function renderResumo2(q,s){
   if(podePagar){
     // Pagar online é a ação primária; WhatsApp fica como opção secundária discreta.
     btnPagar.style.display="flex";
-    fine.textContent="Pagamento 100% seguro via Mercado Pago · PIX ou cartão · garantia de 7 dias.";
+    fine.textContent=PLANOS[plano].antecipado
+      ? "Mercado Pago · pagamento integral antecipado por PIX ou cartão à vista."
+      : "Pagamento seguro via Mercado Pago · PIX ou cartão.";
     if(btnWpp2){ btnWpp2.className="btn-wpp-sec"; btnWpp2.removeAttribute("style"); btnWpp2.textContent="Prefiro tirar dúvidas no WhatsApp antes"; }
   } else {
     // Sem pagamento online (PT/sob consulta): o WhatsApp vira a ação primária.
@@ -1589,6 +1635,9 @@ async function pagarAgora(){
   const email=document.getElementById("mail").value.trim();
   const tel=document.getElementById("tel").value.trim();
   if(!nome||!email||!tel){ alert("Preencha nome, e-mail e telefone para pagar."); return; }
+  if(!document.getElementById("aceiteTermoAgenda")?.checked){
+    alert("Leia e aceite o Termo de Serviço para continuar com o pagamento.");return;
+  }
   const btn=document.getElementById("btn-pagar");
   btn.disabled=true; const txt=btn.textContent; btn.textContent="Redirecionando ao Mercado Pago…";
   try{
@@ -1597,7 +1646,7 @@ async function pagarAgora(){
       body: JSON.stringify({
         nome, email, telefone:tel,
         cidade:s.cid, cep:s.cep, water_type:s.wt, volume_litros:s.vol,
-        plano, forma_pagamento: pgto||"pix",
+        plano, forma_pagamento: pgto||"pix", aceite_termo: true,
         data_opcao1: document.getElementById("d1").value||null,
         data_opcao2: document.getElementById("d2").value||null,
       })
@@ -1629,7 +1678,7 @@ function gerarMsgWpp(q, s){
   msg+=`📍 *Local:* ${cid||cep} (${q.regiao_nome})\n`;
   if(d1) msg+=`📅 *Data preferida:* ${d1}\n`;
   msg+=`📋 *Plano:* ${PLANOS[plano].nome}\n`;
-  if(!q.sob_consulta) msg+=`💰 *Orçamento calculado:* ${fmtV(q.sim,q.valor_visita)}/visita\n`;
+  if(!q.sob_consulta) msg+=`💰 *Orçamento calculado:* ${fmtV(q.sim,q.valor_total)} no período · ${q.total_visitas} visitas\n`;
   msg+=`\n📧 E-mail: ${m}\n📱 Telefone: ${t}\n`;
   msg+=`\nAguardo confirmação. Obrigado!`;
   return msg;

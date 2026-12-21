@@ -1724,8 +1724,13 @@ app.post("/api/agendamento/checkout", async (req, res) => {
   if (q.sob_consulta) return res.status(400).json({ erro: "Esse porte é sob consulta. Fale conosco pelo WhatsApp para um orçamento sob medida." });
   if (q.pais !== "BR") return res.status(400).json({ erro: "Pagamento online disponível apenas no Brasil. Em Portugal, agende pelo WhatsApp." });
 
-  const planoInfo = PRICING_PLANOS[plano] || PRICING_PLANOS.avulsa;
-  // valor que o MP efetivamente cobra: mensal = mensalidade recorrente; demais = total do período
+  // Não confiar nos campos de preço ou forma de pagamento do navegador.
+  if (!Object.hasOwn(PRICING_PLANOS, plano))
+    return res.status(400).json({ erro: "Plano de manutenção inválido" });
+  const planoInfo = PRICING_PLANOS[plano];
+  if (planoInfo.antecipado && !["pix","cartao"].includes(forma_pagamento))
+    return res.status(400).json({ erro: "Pacotes pré-pagos exigem PIX ou cartão à vista, em pagamento único" });
+  // Recorrente cobra somente o ciclo mensal; pré-pago cobra o pacote inteiro no ato.
   const cobradoCents = Math.round((planoInfo.recorrente ? q.valor_mensal : q.valor_total) * 100);
   const totalCents = Math.round(q.valor_total * 100);
   const extRef = `AG-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1769,7 +1774,9 @@ app.post("/api/agendamento/checkout", async (req, res) => {
       // Avulso / Trimestral / Semestral / Anual → pagamento único parcelado
       const pref = await criarPreference({
         titulo, valorCents: cobradoCents, payerEmail: email, externalReference: extRef,
-        backUrls, notificationUrl, parcelasMax: planoInfo.parcelas || 1,
+        backUrls, notificationUrl,
+        parcelasMax: planoInfo.antecipado ? 1 : (planoInfo.parcelas || 1),
+        apenasPix: Boolean(planoInfo.antecipado && forma_pagamento === "pix"),
       });
       initPoint = pref.init_point;
       await query("UPDATE solicitacao SET mp_preference_id=$1, mp_init_point=$2 WHERE id=$3",
@@ -1807,7 +1814,12 @@ app.patch("/api/admin/agendamentos/:id/status", exigeLogin, exigeAdmin, async (r
 // ============================================================
 // PAINEL FINANCEIRO — agendamentos + assinaturas Care + pagamentos
 // ============================================================
-const MESES_CICLO = { mensal: 1, mensal_2x: 1, trimestral: 3, semestral: 6, anual: 12 };
+const MESES_CICLO = {
+  mensal:1, mensal_2x:1, semanal:1,
+  trimestral:3, semestral:6, anual:12,
+  quinzenal_trimestral:3, quinzenal_semestral:6, quinzenal_anual:12,
+  semanal_trimestral:3, semanal_semestral:6, semanal_anual:12
+};
 app.get("/api/admin/financeiro", exigeLogin, exigeAdmin, async (req, res) => {
   try {
     // taxa estimada (%) para quando o valor real do MP ainda não chegou
