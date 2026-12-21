@@ -942,6 +942,12 @@ body.fmbar-on .nav-pub{top:34px}
             <div class="campo"><label>Telefone / WhatsApp *</label><input class="inp" type="tel" id="tel" placeholder="(00) 00000-0000"></div>
           </div>
         </div>
+        <div class="af-sec">
+          <label style="display:flex;align-items:flex-start;gap:10px;font-size:13px;color:var(--corpo);line-height:1.5">
+            <input type="checkbox" id="aceiteTermoAgenda" style="margin-top:3px">
+            <span>Li e aceito os <a href="/termo-agendamento.html" target="_blank" rel="noopener noreferrer">Termos de Serviço da Aqualife</a> antes de efetuar o pagamento.</span>
+          </label>
+        </div>
         <div class="af-sec" id="datas-wrap">
           <div class="af-tit"><span class="af-num">4</span><h3>Quando prefere a visita</h3></div>
           <div class="af-r2">
@@ -1593,10 +1599,12 @@ function renderResumo2(q,s){
     const valor = rec ? q.valor_mensal : q.valor_total;
     linhas=`
       <div class="q-row"><span class="rl"><b>${TNOME[s.wt]}</b><i>${s.vol} L · ${q.regiao_nome}</i></span></div>
-      <div class="q-row"><span class="rl"><b>Plano ${PLANOS[plano].nome}</b><i>${q.pagamento_nome}</i></span></div>
+      <div class="q-row"><span class="rl"><b>Plano ${PLANOS[plano].nome}</b><i>${q.total_visitas} visita${q.total_visitas!==1?"s":""} · ${q.pagamento_nome}</i></span></div>
       <div class="q-row tot"><span class="rl"><b>${valorLabel}</b></span><span class="rv">${fmtV(q.sim,valor)}</span></div>
-      ${rec?`<p class="fine" style="margin-top:8px">Cobrança automática todo mês. Cancele quando quiser.</p>`
-           :parc>1?`<p class="fine" style="margin-top:8px">Em até ${parc}x sem juros no cartão.</p>`:""}`;
+      ${PLANOS[plano].antecipado
+        ?`<p class="fine" style="margin-top:8px"><b>Pagamento único integral no ato.</b> Desconto adicional de ${Math.round(PLANOS[plano].extra*100)}% já incluído. Não haverá cobrança mensal nem parcelamento. As datas das visitas serão confirmadas pela equipa.</p>`
+        :rec?`<p class="fine" style="margin-top:8px">Cobrança automática mensal. ${q.total_visitas} visita${q.total_visitas!==1?"s":""} por ciclo.</p>`
+        :parc>1?`<p class="fine" style="margin-top:8px">Em até ${parc}x sem juros no cartão.</p>`:""}`;
   } else {
     linhas=`<div class="q-empty" style="color:var(--corpo)">${TNOME[s.wt]} · ${q.regiao_nome||"sua região"}<br><br>
       Vamos combinar tudo pelo WhatsApp, sem compromisso.</div>`;
@@ -1607,7 +1615,9 @@ function renderResumo2(q,s){
   if(podePagar){
     // Pagar online é a ação primária; WhatsApp fica como opção secundária discreta.
     btnPagar.style.display="flex";
-    fine.textContent="Pagamento 100% seguro via Mercado Pago · PIX ou cartão · garantia de 7 dias.";
+    fine.textContent=PLANOS[plano].antecipado
+      ? "Mercado Pago · pagamento integral antecipado por PIX ou cartão à vista."
+      : "Pagamento seguro via Mercado Pago · PIX ou cartão.";
     if(btnWpp2){ btnWpp2.className="btn-wpp-sec"; btnWpp2.removeAttribute("style"); btnWpp2.textContent="Prefiro tirar dúvidas no WhatsApp antes"; }
   } else {
     // Sem pagamento online (PT/sob consulta): o WhatsApp vira a ação primária.
@@ -1625,6 +1635,9 @@ async function pagarAgora(){
   const email=document.getElementById("mail").value.trim();
   const tel=document.getElementById("tel").value.trim();
   if(!nome||!email||!tel){ alert("Preencha nome, e-mail e telefone para pagar."); return; }
+  if(!document.getElementById("aceiteTermoAgenda")?.checked){
+    alert("Leia e aceite o Termo de Serviço para continuar com o pagamento.");return;
+  }
   const btn=document.getElementById("btn-pagar");
   btn.disabled=true; const txt=btn.textContent; btn.textContent="Redirecionando ao Mercado Pago…";
   try{
@@ -1633,7 +1646,7 @@ async function pagarAgora(){
       body: JSON.stringify({
         nome, email, telefone:tel,
         cidade:s.cid, cep:s.cep, water_type:s.wt, volume_litros:s.vol,
-        plano, forma_pagamento: pgto||"pix",
+        plano, forma_pagamento: pgto||"pix", aceite_termo: true,
         data_opcao1: document.getElementById("d1").value||null,
         data_opcao2: document.getElementById("d2").value||null,
       })
@@ -1665,7 +1678,7 @@ function gerarMsgWpp(q, s){
   msg+=`📍 *Local:* ${cid||cep} (${q.regiao_nome})\n`;
   if(d1) msg+=`📅 *Data preferida:* ${d1}\n`;
   msg+=`📋 *Plano:* ${PLANOS[plano].nome}\n`;
-  if(!q.sob_consulta) msg+=`💰 *Orçamento calculado:* ${fmtV(q.sim,q.valor_visita)}/visita\n`;
+  if(!q.sob_consulta) msg+=`💰 *Orçamento calculado:* ${fmtV(q.sim,q.valor_total)} no período · ${q.total_visitas} visitas\n`;
   msg+=`\n📧 E-mail: ${m}\n📱 Telefone: ${t}\n`;
   msg+=`\nAguardo confirmação. Obrigado!`;
   return msg;
